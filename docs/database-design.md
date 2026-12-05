@@ -74,4 +74,4 @@ Requested branch: `member2/database-sockets`. Never commit .env files, passwords
 
 ## Backend alignment — 2026-12-05
 
-The local users table was migrated to the teammate backend model using align-users-with-backend.sql. The migration runs once on the original schema. Existing events, registrations, and their foreign keys remain intact. A schema-level insert and timestamp check passed inside a rolled-back transaction; no test users remain. Full backend authentication has not yet been tested against this database.
+The local users table was updated to match the teammate backend model. The creation SQL above reflects the current schema. Existing events, registrations, and their foreign keys remain intact. Local integration checks passed for registration, login, logout, profile, admin authorization, and phone encryption. Temporary test accounts were removed.
