@@ -13,13 +13,17 @@ router = APIRouter()
 @router.get("/health")
 def health_check():
     hostname = socket.gethostname()
-
     server_ip = os.getenv("SERVER_IP", "Not configured")
 
     try:
+        if engine is None:
+            raise RuntimeError("Database is not configured")
+
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))
-            database_connected = True
+
+        database_connected = True
+
     except Exception:
         database_connected = False
 
