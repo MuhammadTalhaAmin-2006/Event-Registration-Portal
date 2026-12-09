@@ -18,7 +18,7 @@ def whoami(request: Request):
 
     server_ip = os.getenv("SERVER_IP", "Not configured")
 
-    local_addresses = {"127.0.0.1", "::1", server_ip}
+    local_addresses = {"127.0.0.1", "::1", server_ip, "172.23.208.1"}
 
     connection_type = (
         "LOCAL" if client_ip in local_addresses else "REMOTE"
