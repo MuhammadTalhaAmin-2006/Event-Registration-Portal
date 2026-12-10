@@ -4,6 +4,9 @@ import PortalNav from '../components/PortalNav.vue'
 import { request, authAPI } from '../services/api'
 
 const registrations = ref([])
+const currentUser = ref(null)
+const profileLoading = ref(true)
+const profileError = ref('')
 const loading = ref(true)
 const error = ref('')
 const cancellingId = ref(null)
@@ -15,6 +18,19 @@ const changingPassword = ref(false)
 const passwordError = ref('')
 const passwordSuccess = ref('')
 const showPasswordForm = ref(false)
+
+async function fetchProfile() {
+  profileLoading.value = true
+  profileError.value = ''
+
+  try {
+    currentUser.value = await authAPI.getMe()
+  } catch (err) {
+    profileError.value = err.message || 'Unable to load your profile.'
+  } finally {
+    profileLoading.value = false
+  }
+}
 
 async function fetchRegistrations() {
   loading.value = true
@@ -96,7 +112,10 @@ function formatTime(value) {
   }).format(date)
 }
 
-onMounted(fetchRegistrations)
+onMounted(() => {
+  fetchRegistrations()
+  fetchProfile()
+})
 </script>
 
 <template>
@@ -112,6 +131,48 @@ onMounted(fetchRegistrations)
       </div>
       <div class="dashboard-hero-stamp" aria-hidden="true">
         <span>MADE</span><strong>TO<br />HAPPEN</strong><span>✳ EVENT PORTAL</span>
+      </div>
+    </section>
+
+    <section class="profile-section">
+      <div class="profile-heading">
+        <span class="section-label">YOUR ACCOUNT</span>
+        <h2>My <em>profile.</em></h2>
+        <p>Your personal account information.</p>
+      </div>
+
+      <div v-if="profileLoading" class="profile-state" role="status">
+        Loading your profile...
+      </div>
+
+      <div v-else-if="profileError" class="profile-state profile-error" role="alert">
+        <span>{{ profileError }}</span>
+        <button type="button" @click="fetchProfile">Try again →</button>
+      </div>
+
+      <div v-else-if="currentUser" class="profile-card">
+        <div class="profile-avatar" aria-hidden="true">
+          {{ currentUser.username?.charAt(0).toUpperCase() || 'U' }}
+        </div>
+
+        <div class="profile-details">
+          <div class="profile-item">
+            <span>USERNAME</span>
+            <strong>{{ currentUser.username || 'Not available' }}</strong>
+          </div>
+          <div class="profile-item">
+            <span>EMAIL ADDRESS</span>
+            <strong>{{ currentUser.email || 'Not available' }}</strong>
+          </div>
+          <div class="profile-item">
+            <span>ACCOUNT ID</span>
+            <strong>#{{ currentUser.id }}</strong>
+          </div>
+          <div class="profile-item">
+            <span>ACCOUNT ROLE</span>
+            <strong class="profile-role">{{ currentUser.role || 'User' }}</strong>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -251,6 +312,110 @@ onMounted(fetchRegistrations)
 </template>
 
 <style scoped>
+.profile-section {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: clamp(3rem, 6vw, 4.5rem) 2rem;
+  border-bottom: 1px solid rgba(37, 59, 43, 0.16);
+}
+
+.profile-heading h2 {
+  margin: 0.8rem 0;
+  color: #203b2b;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(2rem, 4vw, 3.4rem);
+  font-weight: 400;
+  line-height: 1.08;
+}
+
+.profile-heading h2 em {
+  color: #b7653f;
+  font-weight: 400;
+}
+
+.profile-heading p {
+  color: #687267;
+  line-height: 1.7;
+}
+
+.profile-card {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  margin-top: 2rem;
+  padding: 2rem;
+  border: 1px solid #deded2;
+  border-radius: 12px;
+  background: #fffefa;
+}
+
+.profile-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 76px;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: #294a35;
+  color: #fffdf6;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 2rem;
+}
+
+.profile-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem 3rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.profile-item {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.profile-item span {
+  color: #85877b;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.profile-item strong {
+  color: #294a35;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.profile-role {
+  text-transform: capitalize;
+}
+
+.profile-state {
+  margin-top: 1.5rem;
+  color: #687267;
+}
+
+.profile-error {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  color: #a33f32;
+}
+
+.profile-error button {
+  padding: 0.5rem 0;
+  border: 0;
+  background: transparent;
+  color: #294a35;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .password-section {
   display: grid;
   grid-template-columns: minmax(0, 0.85fr) minmax(320px, 1fr);
@@ -393,6 +558,22 @@ onMounted(fetchRegistrations)
 }
 
 @media (max-width: 720px) {
+  .profile-section {
+    padding-right: 1.25rem;
+    padding-left: 1.25rem;
+  }
+
+  .profile-card {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 1.5rem;
+  }
+
+  .profile-details {
+    grid-template-columns: 1fr;
+    width: 100%;
+  }
+
   .password-section {
     grid-template-columns: 1fr;
     padding-right: 1.25rem;
