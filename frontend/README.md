@@ -1,5 +1,19 @@
-# Vue 3 + Vite
+# Event Registration Portal — Frontend
 
-This template should help get you started developing with Vue 3 in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+Vue 3 + Vite frontend for the Event Registration Portal.
 
-Learn more about IDE Support for Vue in the [Vue Docs Scaling up Guide](https://vuejs.org/guide/scaling-up/tooling.html#ide-support).
+## Run locally
+
+```bash
+npm install
+npm run dev
+```
+
+Open the local URL printed by Vite (normally `http://localhost:5173`). Keep the FastAPI backend running separately.
+
+## Important
+
+- The browser tab title is **Event Registration Portal**.
+- The layout is designed for normal browser zoom (100%) and adapts to mobile screens.
+- If the page still looks unusually small, reset Chrome zoom with `Ctrl + 0`.
+- API routes and existing Vue router flows are preserved.

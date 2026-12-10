@@ -1,4 +1,3 @@
-
 const API_BASE_URL = '/api/v1'
 
 export async function request(endpoint, options = {}) {
@@ -15,7 +14,9 @@ export async function request(endpoint, options = {}) {
 
   if (!response.ok) {
     const detail = data.detail || data.message || 'Request failed. Please try again.'
-    const error = new Error(Array.isArray(detail) ? detail.map(item => item.msg).join(', ') : detail)
+    const error = new Error(
+      Array.isArray(detail) ? detail.map(item => item.msg).join(', ') : detail
+    )
     error.status = response.status
     throw error
   }
@@ -46,5 +47,12 @@ export const authAPI = {
 
   getMe() {
     return request('/auth/me')
+  },
+
+  changePassword(current_password, new_password) {
+    return request('/auth/change-password', {
+      method: 'PUT',
+      body: JSON.stringify({ current_password, new_password })
+    })
   }
 }
