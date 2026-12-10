@@ -20,7 +20,7 @@ async function handleLogin() {
 
     const response = await authAPI.getMe()
 
-    alert(`Welcome back, ${response.user.username}!`)
+    alert(`Welcome back, ${response.username}!`)
     router.push('/dashboard')
   } catch (error) {
     errorMessage.value = error.message || 'Login failed. Please try again.'

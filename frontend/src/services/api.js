@@ -1,7 +1,7 @@
 
-const API_BASE_URL = 'http://127.0.0.1:8000/api/v1'
+const API_BASE_URL = '/api/v1'
 
-async function request(endpoint, options = {}) {
+export async function request(endpoint, options = {}) {
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     ...options,
     credentials: 'include',
@@ -14,7 +14,10 @@ async function request(endpoint, options = {}) {
   const data = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    throw new Error(data.detail || data.message || 'Something went wrong')
+    const detail = data.detail || data.message || 'Request failed. Please try again.'
+    const error = new Error(Array.isArray(detail) ? detail.map(item => item.msg).join(', ') : detail)
+    error.status = response.status
+    throw error
   }
 
   return data
