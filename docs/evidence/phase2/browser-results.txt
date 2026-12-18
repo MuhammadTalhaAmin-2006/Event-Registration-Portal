@@ -1,0 +1,21 @@
+PASS Logged-out admin route redirects to login
+PASS Existing login works with direct /auth/me response and session cookie
+PASS Admin creates event through UI and existing API
+PASS Admin edits event; desktop screenshot captured
+PASS Event listing at mobile width has no horizontal overflow
+PASS Admin form and list fit mobile width
+PASS Logout returns to login
+PASS Anonymous registration offers login
+PASS Existing signup and login remain functional
+PASS Non-admin route denied
+PASS Backend independently rejects non-admin event creation
+PASS User registers for event through UI
+PASS Duplicate registration displays backend error
+PASS Missing event displays 404 message
+PASS Empty list state (simulated response)
+PASS List error state and retry control (simulated response)
+PASS Retry recovers event list
+PASS Registered-event deletion error explained; backend limitation retained
+PASS Admin deletes event with no registrations after confirmation
+PASS No uncaught browser JavaScript errors
+Temporary accounts, registrations, and events cleaned up. Screenshots contain temporary demonstration data.

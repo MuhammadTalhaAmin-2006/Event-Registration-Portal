@@ -1,0 +1,14 @@
+[Unit]
+Description=Event Registration Portal Backend
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=rafay
+WorkingDirectory=/home/rafay/Event-Registration-Portal/backend
+ExecStart=/home/rafay/Event-Registration-Portal/backend/.venv/bin/gunicorn -w 2 -k uvicorn_worker.UvicornWorker -b 192.168.48.20:8000 app.main:app
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
