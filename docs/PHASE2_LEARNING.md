@@ -1,12 +1,12 @@
 # Phase 2 learning guide — Rafay
 
-This guide records what changed, why it changed, and how to understand it. Deployment is prepared, but no VM has been supplied or configured yet. No Docker is involved.
+This guide records what changed, why it changed, and how to understand it. The Phase 2 lab runs on two Ubuntu Server 24.04 VMs in VMware Fusion. The deployment was verified on 18 December 2026.
 
 ## 1. Starting from Talha's work
 
 The frontend foundation is in `phase2-talha`, commit `de292d9`, not in `muhammad-talha-amin`. We fetched the remote branches, inspected the files, and created `phase2-rafay` from the actual frontend branch. We did not create a second Vue project. A branch is your separate line of changes within the same repository; it keeps your work reviewable before the team merges it.
 
-Talha supplied Vue 3, Vite, Vue Router, login/signup screens, a basic dashboard, and the `authAPI` helper. His existing backend already supplies event and registration endpoints. His dashboard's registration list is still a placeholder: that remains his assigned interface, not a duplicate implementation here.
+Talha supplied Vue 3, Vite, Vue Router, login/signup screens, a basic dashboard, and the `authAPI` helper. His existing backend already supplies event and registration endpoints. The deployed dashboard at commit `d0c9eb3` displays the signed-in user's profile and registrations and supports cancellation.
 
 ## 2. Read the folders like a map
 
@@ -17,7 +17,7 @@ Talha supplied Vue 3, Vite, Vue Router, login/signup screens, a basic dashboard,
 - `src/components/PortalNav.vue` is navigation reused by several pages.
 - `src/services/api.js` makes HTTP requests and carries the login cookie.
 - `src/services/events.js` gives those requests readable event-operation names.
-- `src/style.css` supplies the common blue-and-white styling and responsive rules.
+- `src/style.css` supplies the shared styling and responsive rules.
 
 The flow is: click a button → Vue function → fetch request → FastAPI → SQLAlchemy → PostgreSQL → JSON response → Vue updates the screen.
 
@@ -67,17 +67,19 @@ From `backend`, start the existing API with `.venv/bin/python -m uvicorn app.mai
 
 On this Mac the app-provided `node` could not load Vite's native build module due to code-signing restrictions. The bundled standalone Node executable worked. This was an execution-environment issue, not a reason to replace Talha's dependencies. The package-lock file remains the installation source of truth.
 
-## 9. What a VM and reverse proxy are
+## 9. Follow a request through the two VMs
 
-A VM is a virtual computer. Its OS is the installed operating system; its IP/hostname is its network address; SSH is how we log in to configure it. The supplied deployment guide assumes Ubuntu 24.04 and must be checked against the real course VM before use.
+The Mac opens `http://192.168.48.10/events`. VM1 serves the Vue build from `/var/www/app`. If the browser refreshes a Vue route, Nginx falls back to `index.html` and Vue Router renders the page.
 
-Nginx accepts browser requests on port 80. It sends `/api/` requests to FastAPI on 127.0.0.1:8000 and serves the built frontend for other routes. `try_files` falls back to index.html so refreshing `/events/12` still loads Vue. PostgreSQL remains on 127.0.0.1:5432. systemd starts the backend at boot and restarts it after a failure. Environment variables provide secrets without committing them.
+When Vue calls `/api/v1/health`, the browser still connects to VM1 on port 80. Nginx resolves `api.lab.local` through VM1's `/etc/hosts` and opens a second TCP connection to `192.168.48.20:8000`. VM2 sees VM1 as its peer. The captured X-Real-IP and X-Forwarded-For headers both carried the Mac's address, `192.168.48.1`.
 
-Read `PHASE2_DEPLOYMENT.md` for the ordered setup and verification steps. Actual VM deployment and reboot tests remain pending until the VM is available.
+On VM2, Gunicorn runs two Uvicorn workers. The health endpoint checks PostgreSQL over `127.0.0.1:5432`. Loopback here belongs to VM2. Using that address as the Nginx upstream on VM1 would send requests back to VM1 itself.
 
-## 10. Review with Talha before merging
+See the [deployment guide](PHASE2_DEPLOYMENT.md) for setup, verification and the reboot check.
 
-Review the shared API URL/proxy, router guard, login response correction, navigation, and dashboard integration. Ask Talha to review the backend's registered-event deletion behavior and finish his registration-list interface. Work is pushed only to `phase2-rafay`; main is not changed.
+## 10. Review before merging
+
+Compare the deployment templates with the target machines and review the policy for deleting events that already have registrations. The lab used a temporary logging change on VM2 for the proxy demonstration.
 
 ## 11. How the tests prove the changes
 
@@ -85,8 +87,8 @@ Review the shared API URL/proxy, router guard, login response correction, naviga
 
 It creates unique temporary accounts, promotes only the temporary admin account in PostgreSQL, and exercises the actual UI/API. It checks signup/login, session redirects, role denial, create/edit/delete, registration, duplicate errors and mobile overflow. Empty-list and service-error cases use clearly identified simulated HTTP responses; other flows use the live backend. A `finally` cleanup removes the temporary users, registrations and events. Avoid interrupting the script before cleanup; if interrupted, inspect only its uniquely named `phase2-...@example.invalid` test accounts before removing leftovers.
 
-Twenty browser checks passed on 10 December 2026. The production Vite build passed. Screenshots and the result log are in `docs/evidence/phase2/`. Screenshots show temporary test data, not permanent events in your portal. Browser tests do not prove that Nginx/systemd works on an unavailable VM.
+Twenty browser checks passed on 10 December 2026. The production Vite build passed. Screenshots and the result log are in `docs/evidence/phase2/`. Screenshots show temporary test data, not permanent events in your portal. The [test record](PHASE2_TESTING.md) separates these local results from the later VM checks.
 
-## 12. Why we did not change the backend
+## 12. Backend integration
 
-Your assigned endpoints already exist. Frontend integration uses those endpoint paths and response shapes directly. The registered-event delete failure is an existing foreign-key/backend behavior, not permission to silently discard registrations. Talha should decide and implement a clear deletion policy. Likewise, his user dashboard registration-list interface is still his responsibility. Our new details-page registration button uses the API and does not replace that interface.
+The frontend uses the existing API routes and response shapes. The deployed registration list and cancellation flow were tested on VM1. The deletion test covered an event without registrations. Deletion with active registrations remains a separate case to review.

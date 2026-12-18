@@ -1,18 +1,14 @@
 [Unit]
-Description=Event Registration Portal API
-After=network.target postgresql.service
+Description=Event Registration Portal Backend
+After=network-online.target postgresql.service
+Wants=network-online.target
 
 [Service]
-User=eventportal
-Group=eventportal
-WorkingDirectory=/opt/event-portal/backend
-EnvironmentFile=/etc/event-portal.env
-ExecStart=/opt/event-portal/backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1
+User=rafay
+WorkingDirectory=/home/rafay/Event-Registration-Portal/backend
+ExecStart=/home/rafay/Event-Registration-Portal/backend/.venv/bin/gunicorn -w 2 -k uvicorn_worker.UvicornWorker -b 192.168.48.20:8000 app.main:app
 Restart=on-failure
 RestartSec=5
-UMask=0077
-NoNewPrivileges=true
-PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target

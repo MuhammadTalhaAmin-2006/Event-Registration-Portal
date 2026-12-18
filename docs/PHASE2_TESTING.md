@@ -1,35 +1,33 @@
-# Phase 2 testing evidence
+# Phase 2 test record
 
-Date: 10 December 2026. Branch: phase2-rafay, based on phase2-talha at de292d9.
+## Two-VM lab · 18 December 2026
 
-## Completed locally
+The following results come from the manual walkthrough and terminal captures. The application checkout was `d0c9eb3` on `phase2-rafay`. The proxy log used an additional diagnostic on VM2 described in the [deployment guide](PHASE2_DEPLOYMENT.md).
 
-- Vite production compilation: passed.
-- Twenty Playwright browser assertions: passed; see `evidence/phase2/browser-results.txt`.
-- Desktop and 390px mobile layout screenshots captured and inspected.
-- Browser JavaScript error collection: no uncaught errors during the tested flow.
-- Temporary test accounts, events and registrations removed after the run.
-- Backend source unchanged from Talha's foundation.
+| Check | Observed result |
+|---|---|
+| Private network | Both VMs received all four ping replies from the other VM. Neighbour entries matched the private MAC addresses. |
+| Name resolution | VM1 used `files dns`. Both `getent` and ping resolved `api.lab.local` to `192.168.48.20`. |
+| Listeners | Nginx listened on VM1 port 80, Gunicorn on `192.168.48.20:8000` and PostgreSQL on VM2 at `127.0.0.1:5432`. |
+| Deployment | The Vite build completed, Nginx configuration validation passed and the portal loaded at `http://192.168.48.10`. |
+| Accounts | Signup, login, profile display and logout worked. The tester confirmed a password change followed by login with the new password. |
+| Route protection | A regular user opening `/admin` reached `/forbidden`. Opening `/dashboard` after logout led to login. |
+| Event management | The admin created Computer Networks Workshop and Cyber Security Seminar. Editing the seminar changed its location to Auditorium. Deleting the unregistered seminar left the workshop visible. |
+| Registration | The workshop appeared as confirmed. After cancellation, both the dashboard and the database showed zero registrations. |
+| Health through VM1 | The API returned `bsai25048-api`, `192.168.48.20` and `database_connected: true`. |
+| Client address | The Mac received `client_ip: 192.168.48.1` and `REMOTE` from whoami. VM2 logged peer `192.168.48.10` and both forwarded headers contained `192.168.48.1`. A packet capture showed VM1 connecting to VM2 port 8000. |
+| VM2 reboot | The API and PostgreSQL cluster were active after boot. A health request through VM1 succeeded. |
 
-The live checks cover existing signup/login, the /auth/me contract correction, logout, anonymous/protected/admin navigation, backend denial of non-admin mutations, event creation/editing/deletion, event listing/details, successful registration, duplicate registration, missing events and retry. Empty-list and unavailable-service states were tested with simulated responses and are labelled in the log.
+### Observations and limits
 
-## Screenshots
+- The boot journal recorded two Gunicorn worker timeouts. Both replacements completed startup. Later health and memory checks passed. The cause remains undetermined.
+- The earlier local test recorded HTTP 500 when deleting an event with registrations. The VM deletion test covered only an unregistered event. The registered case remains unverified on this revision.
+- Only VM2's reboot was checked. The browser tests below were run separately on the laptop.
 
-- `evidence/phase2/events-desktop.png`: event browsing on desktop.
-- `evidence/phase2/events-mobile.png`: event browsing at 390px width.
-- `evidence/phase2/admin-desktop.png`: admin form and edited event.
-- `evidence/phase2/admin-mobile.png`: stacked admin layout on mobile.
-- `evidence/phase2/registration-mobile.png`: successful registration.
+## Local browser tests · 10 December 2026
 
-Screenshots show temporary demonstration records created by the test, not production data. They contain no credentials or tokens.
+The earlier frontend work was based on `phase2-talha` at `de292d9`. The production build and [20 Playwright checks](evidence/phase2/browser-results.txt) passed. These checks exercised signup, login, session handling, authorization, event management, registration, duplicate registration and responsive layouts. Empty-list and service-error scenarios used simulated responses.
 
-## Known limitations and pending checks
+The [local evidence folder](evidence/phase2/) contains desktop and mobile screenshots with temporary data. The test removed its temporary records. These files predate the VM walkthrough.
 
-- Actual VM deployment, nginx configuration validation, systemd startup/reboot checks, and remote frontend/backend communication: pending VM availability.
-- Deleting an event with registrations: backend returns 500 due to its existing foreign key handling; UI reports the failure. Deleting an event without registrations passed. No backend deletion policy was changed.
-- Talha's user-dashboard registration list is still a placeholder. His authentication and dashboard foundation were preserved, with the approved shared fixes documented in PHASE2_LEARNING.md.
-- Manual testing on additional browsers/devices is not yet performed.
-
-## Run again
-
-Start the API and frontend as described in PHASE2_LEARNING.md, then run `npm run test:e2e` inside frontend. A local database and Chrome are required by default. The test uses temporary accounts with unique emails and removes them in cleanup. Screenshots and logs are replaced on each run. Do not use this test against a shared production environment.
+To repeat the local tests, follow [local development](PHASE2_LEARNING.md#8-build-and-local-development), start Chrome or install Playwright Chromium and run `npm run test:e2e` from `frontend`. Use a dedicated local test database. The run creates and removes test records and replaces the local screenshots and results.

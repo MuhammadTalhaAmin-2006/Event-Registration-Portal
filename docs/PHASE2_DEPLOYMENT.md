@@ -1,49 +1,76 @@
-# Phase 2 VM deployment
+# Phase 2 deployment on two Ubuntu servers
 
-Status: configuration prepared; not deployed or validated on a real VM. These steps assume a fresh Ubuntu 24.04 VM with Python 3.12 and PostgreSQL 16 packages. Confirm the instructor's VM OS, address, SSH access and networking before running them. Run Linux commands on the VM, not on the Mac. No Docker or Compose is used.
+Verified on 18 December 2026 using VMware Fusion, Ubuntu Server 24.04 and application revision `d0c9eb3`. For an existing installation, start with [verification](#5-verify-the-running-portal). The setup steps assume fresh, dedicated lab VMs.
 
-## 1. Understand the addresses
+```text
+Mac browser   192.168.48.1
+  └── HTTP → 192.168.48.10:80   VM1 Nginx
+              ├── /             Vue files in /var/www/app
+              └── /api/ → api.lab.local:8000
+                           192.168.48.20:8000   VM2 Gunicorn + FastAPI
+                              └── TCP → 127.0.0.1:5432   PostgreSQL on VM2
+```
 
-- VM OS: the operating system installed in the virtual computer.
-- VM IP: the address your browser and SSH client use to reach it.
-- SSH user: the account allowed to administer it, supplied by whoever created the VM.
-- Browser → Nginx port 80 → frontend files or FastAPI on 127.0.0.1:8000 → PostgreSQL on 127.0.0.1:5432.
+## 1. Configure the private network
 
-An example connection is `ssh YOUR_VM_USER@YOUR_VM_IP`. Replace both values; they are not real credentials. Do not share passwords/private keys in the repository. The VM network must allow your laptop to reach SSH and HTTP. NAT may require port forwarding; bridged networking may give the VM its own LAN address. Confirm the course's intended arrangement before changing networking.
+Create a host-only network (`vmnet2` in Fusion) with subnet `192.168.48.0/24`, host adapter `192.168.48.1`, DHCP off and NAT off. Attach each VM to this network and a separate NAT network. Install OpenSSH Server on both. The commands below use the Linux account `rafay`.
 
-## 2. Install services on the VM
+| Hostname | Host-only IP | Host-only MAC | Observed NAT IP | Role |
+|---|---|---|---|---|
+| bsai25048-web | 192.168.48.10/24 | 00:0c:29:59:02:38 | 172.16.105.134/24 | VM1 web |
+| bsai25048-api | 192.168.48.20/24 | 00:0c:29:28:3e:fe | 172.16.105.135/24 | VM2 API and database |
+
+Both VMs route `192.168.48.0/24` directly over `enp26s0` with no gateway. The default route was via `172.16.105.2` on `enp2s0` (NAT, DHCP). MAC addresses, device names and DHCP leases can differ on a new VM. Check `ip link` and `ip route` before editing.
+
+On each VM, use the console to create `/etc/netplan/60-lab-network.yaml`. This example is for VM1. **On VM2 use 192.168.48.20/24**. Leave the existing NAT configuration in place.
+
+```yaml
+network:
+  version: 2
+  ethernets:
+    enp26s0:
+      dhcp4: false
+      addresses:
+        - 192.168.48.10/24
+```
+
+```bash
+sudo chmod 600 /etc/netplan/60-lab-network.yaml
+sudo netplan try
+hostname
+ip addr
+ip route
+```
+
+Confirm the change at the prompt. On VM1 only, add this line once to `/etc/hosts` using `sudo nano /etc/hosts`.
+
+```text
+192.168.48.20 api.lab.local
+```
+
+On VM1, verify the lookup and connectivity.
+
+```bash
+grep '^hosts:' /etc/nsswitch.conf
+getent hosts api.lab.local
+ping -c 4 api.lab.local
+ip neigh
+```
+
+On VM2, run `ping -c 4 192.168.48.10` followed by `ip neigh`. Both directions should use the private interface.
+
+## 2. Prepare PostgreSQL on VM2
 
 ```bash
 sudo apt update
-sudo apt install git nginx postgresql-16 python3.12-venv python3-pip
-python3.12 --version
-psql --version
-nginx -v
-sudo adduser --system --group --no-create-home --home /opt/event-portal eventportal
-sudo git clone --branch phase2-rafay https://github.com/MuhammadTalhaAmin-2006/Event-Registration-Portal.git /opt/event-portal
-sudo python3.12 -m venv /opt/event-portal/backend/.venv
-sudo /opt/event-portal/backend/.venv/bin/python -m pip install -r /opt/event-portal/backend/requirements.txt
-sudo chown -R eventportal:eventportal /opt/event-portal
-```
-
-If the checkout or service account already exists, inspect and update it instead of recreating it. Keep this branch until the team agrees to merge. No packages for the frontend are needed on the VM if the build is copied from your Mac.
-
-## 3. Create the database (fresh VM only)
-
-Open the configuration file:
-
-```bash
-sudo nano /etc/postgresql/16/main/postgresql.conf
-```
-
-Set `listen_addresses = '127.0.0.1'` and `port = 5432` as active, uncommented settings. In `/etc/postgresql/16/main/pg_hba.conf`, ensure TCP connections to 127.0.0.1 use `scram-sha-256`, not `trust`. Restart and inspect:
-
-```bash
+sudo apt install git postgresql-16 postgresql-client-16 python3-venv python3-pip
+sudo -u postgres psql -c "ALTER SYSTEM SET listen_addresses = '127.0.0.1';"
 sudo systemctl restart postgresql
+sudo grep -vE '^[[:space:]]*(#|$)' /etc/postgresql/16/main/pg_hba.conf
 sudo -u postgres psql
 ```
 
-Inside psql:
+The lab's matching IPv4 rule was `host all all 127.0.0.1/32 scram-sha-256`. Check that the first matching rule requires SCRAM. The listener is limited to IPv4 loopback. In psql, create the application role and database once.
 
 ```sql
 CREATE ROLE eventportal LOGIN;
@@ -52,120 +79,124 @@ CREATE DATABASE event_registration OWNER eventportal;
 \q
 ```
 
-The password is entered interactively. Connect as that database user:
+## 3. Install the API on VM2
+
+Use the same application revision as the Mac. The following checkout reproduces the tested code. Copy the updated deployment templates from the Mac as described below because the tested commit predates them.
 
 ```bash
-psql -h 127.0.0.1 -U eventportal -d event_registration
+cd ~
+git clone https://github.com/MuhammadTalhaAmin-2006/Event-Registration-Portal.git
+cd Event-Registration-Portal
+git checkout --detach d0c9eb3
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pip install gunicorn uvicorn-worker
+touch .env
+chmod 600 .env
+nano .env
 ```
 
-Run only the three `CREATE TABLE` statements from `docs/database-design.md`; the database has already been created above. Do not rerun them on an existing database. Check with `\dt` and `\d users`. Keep the database on loopback even though the website is reachable remotely.
+The app loads `backend/.env` with python-dotenv. Replace the placeholders privately. Percent-encode reserved characters in the database password. The explicit driver selects the installed psycopg2 package.
 
-## 4. Supply private environment values
-
-```bash
-sudo install -m 600 /dev/null /etc/event-portal.env
-sudo nano /etc/event-portal.env
-```
-
-Create the environment file only once: the install command above would overwrite an existing file. For an existing deployment, edit it with nano instead.
-
-Use this format, replacing every placeholder:
-
-```text
-DATABASE_URL=postgresql+psycopg2://eventportal:URL_ENCODED_DB_PASSWORD@127.0.0.1:5432/event_registration
-JWT_SECRET=GENERATED_RANDOM_SECRET
-FERNET_KEY=GENERATED_FERNET_KEY
-SERVER_IP=YOUR_VM_IP
+```dotenv
+DATABASE_URL=postgresql+psycopg2://eventportal:ENCODED_PASSWORD@127.0.0.1:5432/event_registration
+JWT_SECRET=GENERATED_SECRET
+FERNET_KEY=GENERATED_KEY
+SERVER_IP=192.168.48.20
 COOKIE_SECURE=false
 ```
 
-The two keys can be generated on the VM with:
+For a fresh installation, generate values locally using the active virtual environment. Keep these outputs out of screenshots and Git. Preserve existing keys when redeploying, especially the Fernet key needed to decrypt stored data. Plain HTTP and `COOKIE_SECURE=false` are specific to this private Phase 2 lab.
 
 ```bash
-/opt/event-portal/backend/.venv/bin/python -c 'import secrets; print(secrets.token_urlsafe(48))'
-/opt/event-portal/backend/.venv/bin/python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
+python -c 'import secrets; print(secrets.token_urlsafe(48))'
+python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
 ```
 
-Paste the results only into the private environment file. A password used inside a URL must have reserved characters percent-encoded. You can use Python's `urllib.parse.quote` with `getpass.getpass()` locally to encode it without putting the plaintext in shell history. Do not commit the resulting URL. Keep the same Fernet key if moving existing encrypted phone data, or those values cannot be decrypted. This fresh-VM guide does not migrate existing user data.
-
-systemd reads the root-only environment file before starting the unprivileged process. `COOKIE_SECURE=false` is the instructor's local HTTP configuration for Phase 2; HTTPS changes belong to the later security phase.
-
-## 5. Install the backend service
+After saving the values, initialize the empty database from the models. This creates missing tables and does not migrate existing schemas.
 
 ```bash
-sudo cp /opt/event-portal/deploy/event-portal.service /etc/systemd/system/event-portal.service
-sudo systemd-analyze verify /etc/systemd/system/event-portal.service
+python -c 'from app.database import Base, engine; import app.models; Base.metadata.create_all(bind=engine)'
+psql -h 127.0.0.1 -U eventportal -d event_registration -c '\dt'
+```
+
+Expect `users`, `events` and `registrations` owned by `eventportal`.
+
+**Mac, from the repository root** — copy the [systemd unit](../deploy/event-portal.service) and [Nginx site](../deploy/nginx.conf) to their respective hosts.
+
+```bash
+scp deploy/event-portal.service rafay@192.168.48.20:~/
+scp deploy/nginx.conf rafay@192.168.48.10:~/lab
+```
+
+**VM2** — install the service. Its user, working directory and executable path must match the checkout. Gunicorn runs two Uvicorn workers on the private address.
+
+```bash
+sudo install -m 644 ~/event-portal.service /etc/systemd/system/event-portal.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now event-portal
-sudo systemctl status event-portal --no-pager
-curl http://127.0.0.1:8000/api/v1/health
+systemctl status event-portal --no-pager
+curl http://192.168.48.20:8000/api/v1/health
 ```
 
-The service runs Uvicorn directly, an allowed backend option, without a development reload watcher. systemd manages boot and restart. FastAPI binds only to loopback because Nginx is the public entry point. If it fails:
+For an updated unit, run `sudo systemctl restart event-portal` after reloading systemd. Inspect failures with `sudo journalctl -u event-portal -n 30 --no-pager`.
+
+## 4. Publish the frontend on VM1
+
+**Mac** — from the project root with Node 22.12+ installed, build the Vue frontend. Only the public build files go into the web root.
 
 ```bash
-sudo journalctl -u event-portal -n 60 --no-pager
-```
-
-Do not publish logs containing secrets. The existing health response uses `database_connected`; confirm it is true.
-
-## 6. Build on the Mac and copy the frontend
-
-Install a normal Node release supported by the checked-in Vite version (Node 22.12+ or a compatible later release). From the project frontend folder:
-
-```bash
+cd frontend
 npm ci
 npm run build
-scp -r dist YOUR_VM_USER@YOUR_VM_IP:~/event-portal-dist
+scp -r dist rafay@192.168.48.10:~/
 ```
 
-For updates, use a fresh remote upload directory so that `dist` does not become nested inside an old directory. On the VM:
+**VM1** — verify that `api.lab.local` resolves before testing Nginx. On a fresh installation, disable only the stock default site link. Skip the link creation if the lab site is already enabled.
 
 ```bash
-sudo install -d -m 755 /var/www/event-portal
-sudo cp -R ~/event-portal-dist/. /var/www/event-portal/
-sudo chown -R root:www-data /var/www/event-portal
-sudo find /var/www/event-portal -type d -exec chmod 755 {} \;
-sudo find /var/www/event-portal -type f -exec chmod 644 {} \;
+sudo apt update
+sudo apt install nginx
+sudo install -d -m 755 /var/www/app
+sudo cp -R ~/dist/. /var/www/app/
+sudo install -m 644 ~/lab /etc/nginx/sites-available/lab
+sudo ln -s /etc/nginx/sites-available/lab /etc/nginx/sites-enabled/lab
+if [ -L /etc/nginx/sites-enabled/default ]; then
+    sudo unlink /etc/nginx/sites-enabled/default
+fi
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
-Only built public files belong here, never backend source, `.env`, database dumps or private keys. Future builds change hashed asset names; copying the new build preserves old assets, which can be cleaned up separately after verifying the release.
+The Vue fallback serves `index.html` for deep links. The upstream URL has no trailing slash, so Nginx preserves the full `/api/v1/...` path.
 
-## 7. Configure Nginx
+## 5. Verify the running portal
+
+On each VM run `hostname` and `sudo ss -tulnp`. Check for Nginx on VM1 port 80, Gunicorn on VM2 at `192.168.48.20:8000` and PostgreSQL at `127.0.0.1:5432` on VM2.
+
+**Mac** — send both requests through VM1.
 
 ```bash
-sudo cp /opt/event-portal/deploy/nginx.conf /etc/nginx/sites-available/event-portal
-sudo ln -s /etc/nginx/sites-available/event-portal /etc/nginx/sites-enabled/event-portal
+curl -sS http://192.168.48.10/api/v1/health
+echo
+curl -sS http://192.168.48.10/api/v1/whoami
+echo
 ```
 
-If the link already exists, do not recreate it. On a fresh VM, disable only Ubuntu's default site link if it is still enabled:
+- Health should report `bsai25048-api`, `192.168.48.20` and `database_connected: true`. The endpoint runs `SELECT 1`.
+- For this Mac, whoami reported `192.168.48.1` and `REMOTE`. Nginx connected from `192.168.48.10` and sent the Mac's address in both forwarded headers. The application reads the first X-Forwarded-For value. Treat this as diagnostic information only.
+- The lab VM had an extra diagnostic print inside `whoami()` in `backend/app/routers/whoami.py`. To reproduce the log on a fresh lab checkout, temporarily add the following inside that function, restart the service and repeat the Mac's whoami request. Inspect `sudo journalctl -u event-portal -n 15 --no-pager` on VM2. Remove the diagnostic and restart after capture.
 
-```bash
-sudo unlink /etc/nginx/sites-enabled/default
-sudo nginx -t
-sudo systemctl reload nginx
+```python
+    print(
+        f"Proxy IP: {request.client.host} | "
+        f"X-Real-IP: {request.headers.get('x-real-ip')} | "
+        f"X-Forwarded-For: {request.headers.get('x-forwarded-for')}",
+        flush=True
+    )
 ```
 
-Do not remove another application's site. For a VM hosting multiple sites, set `server_name` to the actual domain and coordinate port/site configuration. `/api/` retains its full path when proxied to FastAPI; other URLs fall back to Vue's index.html. Nginx overwrites forwarded headers with the actual client information; Uvicorn trusts only the local proxy. Use the site on port 80, not `vite preview`, for deployment.
+Open [the portal](http://192.168.48.10/events) on the Mac. Test signup, login, password change and logout. Use a dedicated admin account to create and edit a test event. A regular user should be able to register and cancel, and should be denied access to `/admin`. Test deletion with an unregistered event.
 
-## 8. Verify and save evidence
-
-```bash
-curl -i http://127.0.0.1/api/v1/health
-curl -i http://127.0.0.1/events
-sudo ss -ltnp
-sudo systemctl is-enabled event-portal
-sudo systemctl is-active event-portal nginx
-```
-
-From your laptop, open `http://YOUR_VM_IP/events`. Confirm event listing/details, signup/login/logout, registration, and admin creation/edit/delete. Register a dedicated admin account, then have the database administrator explicitly promote that account's exact email using a parameterized administrative operation or an inspected psql statement; public signup must never choose its own role. Do not promote unrelated accounts or publish credentials.
-
-Capture desktop/mobile pages, successful/failed registration, denied non-admin access, Nginx status, systemd status, listener addresses, and the health result. Confirm refreshing a deep link like `/events/ID` works. After saving work, reboot the VM and repeat the health/page checks to prove services start automatically. These VM steps are pending, not passed.
-
-Known backend dependency: deleting an event with registrations is currently blocked by the foreign key and surfaces as a server error. The frontend reports failure; agree on a policy with Talha rather than deleting registrations silently. His dashboard registration-list UI is still a placeholder.
-
-## Reference documentation
-
-- Nginx proxy_pass and proxy_set_header: https://nginx.org/en/docs/http/ngx_http_proxy_module.html
-- Nginx try_files: https://nginx.org/en/docs/http/ngx_http_core_module.html#try_files
-- Uvicorn proxy and server settings: https://uvicorn.dev/settings/
+For a reboot check, save work and reboot VM2. After reconnecting, run `uptime` and `systemctl is-active event-portal postgresql@16-main`. Expect two active services. Repeat the health check from the Mac. See [test results](PHASE2_TESTING.md) for the recorded observations.
